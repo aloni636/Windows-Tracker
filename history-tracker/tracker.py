@@ -36,25 +36,59 @@ def command(arguments: list[str], timeout: int = 60) -> str:
 def powershell(script: str, timeout: int = 60) -> str:
     executable = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     return command([
-        str(executable), "-NoProfile", "-NonInteractive", "-Command",
+        str(executable), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
         "$ErrorActionPreference = 'Stop'; "
         "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + script,
     ], timeout)
 
 
 def sqlite_rows(path: Path, query: str) -> list[dict]:
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 3
 
     def check_deadline(status: int, remaining: int, total: int) -> None:
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Could not copy browser database {path.name}")
 
-    # Read through SQLite so the snapshot includes committed WAL data.
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as source:
-        with closing(sqlite3.connect(":memory:")) as copy:
-            source.backup(copy, pages=128, progress=check_deadline)
-            copy.row_factory = sqlite3.Row
-            return [dict(row) for row in copy.execute(query)]
+    # Prefer SQLite's own snapshot, including committed WAL data.
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as source:
+            with closing(sqlite3.connect(":memory:")) as copy:
+                source.backup(copy, pages=128, progress=check_deadline)
+                copy.row_factory = sqlite3.Row
+                return [dict(row) for row in copy.execute(query)]
+    except (sqlite3.OperationalError, TimeoutError):
+        # Chromium can hold an exclusive SQLite lock while still permitting file reads.
+        return copy_browser_database(path, query)
+
+
+def copy_browser_database(path: Path, query: str) -> list[dict]:
+    files = (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-journal"))
+
+    def fingerprint(file: Path) -> tuple[int, int, int] | None:
+        try:
+            stat = file.stat()
+        except FileNotFoundError:
+            return None
+        return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    for _ in range(2):
+        before = [fingerprint(file) for file in files]
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / path.name
+            try:
+                for file, state in zip(files, before, strict=True):
+                    if state is not None:
+                        shutil.copyfile(file, destination.with_name(file.name))
+            except FileNotFoundError:
+                continue
+            if not destination.exists() or before != [fingerprint(file) for file in files]:
+                continue
+            with closing(sqlite3.connect(destination)) as db:
+                if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                    continue
+                db.row_factory = sqlite3.Row
+                return [dict(row) for row in db.execute(query)]
+    raise TimeoutError(f"Could not obtain a stable browser snapshot of {path.name}")
 
 
 def firefox_bookmarks(root: Path) -> Records:

@@ -5,7 +5,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from tracker import chromium_bookmarks, record_run
+from tracker import chromium_bookmarks, copy_browser_database, record_run
 
 
 class HistoryTests(unittest.TestCase):
@@ -72,6 +72,16 @@ class HistoryTests(unittest.TestCase):
             ]))
         self.assertEqual(self.query("SELECT count(*) FROM runs"), [(1,)])
         self.assertEqual(self.query("SELECT json_extract(value, '$.version') FROM current_items"), [(1,)])
+
+    def test_browser_file_copy_includes_committed_wal(self):
+        browser_db = self.root / "Web Data"
+        with closing(sqlite3.connect(browser_db)) as browser:
+            browser.execute("PRAGMA journal_mode = WAL")
+            browser.execute("CREATE TABLE keywords (keyword TEXT)")
+            browser.execute("INSERT INTO keywords VALUES ('example')")
+            browser.commit()
+            self.assertEqual(copy_browser_database(browser_db, "SELECT keyword FROM keywords"),
+                             [{"keyword": "example"}])
 
 
 if __name__ == "__main__":
