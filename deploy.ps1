@@ -87,16 +87,18 @@ else {
     New-Item -ItemType Directory -Path $deployment -Force | Out-Null
     $upgradePath = Join-Path $deployment 'winget-upgrade.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
-    $taskPrincipal = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Highest
     foreach ($scope in 'user', 'machine') {
         if ($scope -eq 'user') {
+            $runLevel = 'Limited'
             $runTime = $userTime
             $enabled = $config.WinGet.UserEnabled -ne $false
         }
         else {
+            $runLevel = 'Highest'
             $runTime = $machineTime
             $enabled = $config.WinGet.MachineEnabled -ne $false
         }
+        $taskPrincipal = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel $runLevel
         $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Scope {1}' -f $upgradePath, $scope
         $action = New-ScheduledTaskAction -Execute $windowsPowerShell -Argument $arguments -WorkingDirectory $deployment
         $trigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add($runTime))

@@ -16,10 +16,10 @@ Deploy one target when its code or schedule changes. The scripts are installed u
 | Task | Default schedule while signed in | Log |
 | --- | --- | --- |
 | `Windows-Tracking` | At sign-in and every four hours from midnight | `%LOCALAPPDATA%\Windows Tracker\track.log` |
-| `Windows-Tracking-WinGet-user` | Daily at noon, user scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-user.log` |
+| `Windows-Tracking-WinGet-user` | Daily at noon, user scope with standard privileges | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
 | `Windows-Tracking-WinGet-machine` | Daily at 1 p.m., machine scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-machine.log` |
 
-Both WinGet tasks run elevated so installers that require administrator privileges can start without a UAC prompt. Each task still filters by its own package scope and requests silent bulk upgrades. Each WinGet log contains the latest run.
+The WinGet tasks keep per-user installations in the standard user context and use elevation for machine-wide installations. Both request silent bulk upgrades. Packages that WinGet lists as requiring explicit targeting need a separate upgrade command, such as `winget upgrade --id Discord.Discord --exact`. Packages whose installed version is unknown are left out of the scheduled bulk upgrades. Each WinGet log contains the latest run.
 
 The tracker runs in the background and writes results, including failures, to its log. Set `ShowToast = $true` inside `Tracker` in `config.psd1` and redeploy the tracker if you want a Windows toast after every run. For a one-off notification from a manual run, pass `--toast`.
 

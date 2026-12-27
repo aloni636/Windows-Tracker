@@ -4,7 +4,9 @@ param(
     [string]$Scope
 )
 
-$logPath = Join-Path $PSScriptRoot "winget-$Scope.log"
+$logDirectory = if ($Scope -eq 'machine') { $PSScriptRoot } else { Join-Path $env:LOCALAPPDATA 'Windows Tracker' }
+New-Item -ItemType Directory -Path $logDirectory -Force -ErrorAction Stop | Out-Null
+$logPath = Join-Path $logDirectory "winget-$Scope.log"
 $exitCode = 1
 Start-Transcript -LiteralPath $logPath -Force -ErrorAction Stop | Out-Null
 try {
