@@ -25,6 +25,8 @@ The WinGet tasks keep per-user installations in the standard user context and us
 
 The tracker runs in the background and writes results, including failures, to its log. Set `ShowToast = $true` inside `Tracker` in `config.psd1` and redeploy the tracker if you want a Windows toast after every run. For a one-off notification from a manual run, pass `--toast`.
 
+For one snapshot per day at midnight, set `IntervalHours = 24` and `AtLogon = $false` inside `Tracker` in `config.psd1`, then redeploy the tracker.
+
 ```powershell
 Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo
 Start-ScheduledTask -TaskName 'Windows-Tracking'

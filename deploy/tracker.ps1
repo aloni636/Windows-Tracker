@@ -8,8 +8,8 @@ param(
 $sourceRoot = Split-Path -Parent $PSScriptRoot
 $enabled = $config.Tracker.Enabled -ne $false
 $interval = if ($null -ne $config.Tracker.IntervalHours) { [int]$config.Tracker.IntervalHours } else { 4 }
-if ($interval -lt 1 -or $interval -gt 23) {
-    throw 'Tracker.IntervalHours must be between 1 and 23.'
+if ($interval -lt 1 -or $interval -gt 24) {
+    throw 'Tracker.IntervalHours must be between 1 and 24.'
 }
 if ($RunNow -and -not $enabled) {
     throw 'Set Tracker.Enabled before deploying with -RunNow.'
@@ -37,8 +37,13 @@ WScript.Quit shell.Run("""$python"" -B ""$trackerPath""$toastArgument", 0, True)
 "@ | Set-Content -LiteralPath $launcher -Encoding Unicode
 
 $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wscript.exe') -Argument ('//B "{0}"' -f $launcher) -WorkingDirectory $deployment
-$periodic = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today)
-$periodic.Repetition = (New-ScheduledTaskTrigger -Once -At ([datetime]::Today) -RepetitionInterval (New-TimeSpan -Hours $interval) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+if ($interval -eq 24) {
+    $periodic = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.AddDays(1))
+}
+else {
+    $periodic = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today)
+    $periodic.Repetition = (New-ScheduledTaskTrigger -Once -At ([datetime]::Today) -RepetitionInterval (New-TimeSpan -Hours $interval) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+}
 $triggers = @($periodic)
 if ($config.Tracker.AtLogon -ne $false) {
     $triggers += New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
