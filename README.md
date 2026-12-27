@@ -36,6 +36,8 @@ To add another recurring automation, put standalone runtime scripts in `scripts/
 
 The Python project in `history-tracker/` records bookmark, search engine, software inventory, and settings changes in `%LOCALAPPDATA%\Windows Tracker\history.sqlite3`. It compares structured records by stable source-specific IDs. Failed collectors retain the last successfully collected state. View per-run errors in `collector_results`.
 
+Use the `activity` view for software and bookmark history. It labels first observations as baselines, separates known software version changes from metadata changes, and distinguishes bookmark edits and moves from position changes. An observed addition or removal records what an inventory source reported. It does not establish exactly when a user installed, uninstalled, added, or deleted something. Different inventories can report the same app. The `changes` table contains the full before-and-after data.
+
 Run a collection against a separate database or run the regression tests from the repository root.
 
 ```powershell
@@ -73,8 +75,9 @@ WHERE c.source = 'packages' AND c.scope IN ('winget', 'git:winget')
   AND old_version IS NOT new_version
 ORDER BY r.started_at;
 
--- Recent removals, including anything carried forward from Git snapshots.
-SELECT r.started_at, c.source, c.scope, c.item_id, c.before_value
-FROM changes AS c JOIN runs AS r ON r.id = c.run_id
-WHERE c.kind = 'removed' ORDER BY r.started_at DESC LIMIT 25;
+-- Recent software and bookmark activity, excluding baselines and metadata noise.
+SELECT observed_at, source, scope, item_id, event, version_before, version_after
+FROM activity
+WHERE event NOT IN ('baseline', 'metadata_changed', 'position_changed')
+ORDER BY observed_at DESC LIMIT 25;
 ```

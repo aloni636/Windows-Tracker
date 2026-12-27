@@ -74,6 +74,38 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.query("SELECT count(*) FROM runs"), [(1,)])
         self.assertEqual(self.query("SELECT json_extract(value, '$.version') FROM current_items"), [(1,)])
 
+    def test_software_activity_distinguishes_inventory_from_versions(self):
+        self.record("programs", "user", {
+            "app": {"DisplayVersion": "1", "InstallDate": "20260101"},
+        })
+        self.record("programs", "user", {
+            "app": {"DisplayVersion": "1", "InstallDate": "20260102"},
+        })
+        self.record("programs", "user", {
+            "app": {"DisplayVersion": "2", "InstallDate": "20260103"},
+        })
+        self.record("programs", "user", {})
+        self.record("programs", "machine-64", {})
+        self.record("programs", "machine-64", {"app": {"DisplayVersion": "2"}})
+        self.assertEqual(self.query("""
+            SELECT event, version_before, version_after FROM activity ORDER BY run_id
+        """), [
+            ("baseline", None, "1"),
+            ("metadata_changed", "1", "1"),
+            ("version_changed", "1", "2"),
+            ("observed_removed", "2", None),
+            ("observed_added", None, "2"),
+        ])
+
+    def test_bookmark_activity_separates_edits_from_position_changes(self):
+        bookmark = {"name": "Example", "parent": "toolbar", "position": 1, "date_added": "1"}
+        for update in ({}, {"position": 2}, {"date_added": "2"}, {"parent": "folder"}, {"name": "Renamed"}):
+            bookmark.update(update)
+            self.record("bookmarks", "edge", {"bookmark": bookmark})
+        self.assertEqual(self.query("SELECT event FROM activity ORDER BY run_id"), [
+            ("baseline",), ("position_changed",), ("metadata_changed",), ("moved",), ("edited",),
+        ])
+
     def test_browser_file_copy_includes_committed_wal(self):
         browser_db = self.root / "Web Data"
         with closing(sqlite3.connect(browser_db)) as browser:

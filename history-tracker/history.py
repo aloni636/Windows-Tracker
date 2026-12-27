@@ -13,6 +13,56 @@ from typing import Any, Literal
 type Records = dict[str, Any]
 type Collection = tuple[str, str, Records | Exception]
 
+ACTIVITY_VIEW = """
+CREATE VIEW IF NOT EXISTS activity AS
+WITH first_observation AS (
+    SELECT source, scope, min(run_id) AS run_id
+    FROM (
+        SELECT source, scope, min(run_id) AS run_id
+        FROM changes GROUP BY source, scope
+        UNION ALL
+        SELECT source, scope, min(run_id) AS run_id
+        FROM collector_results WHERE error IS NULL GROUP BY source, scope
+    )
+    GROUP BY source, scope
+),
+observations AS (
+    SELECT c.*, r.started_at AS observed_at, c.run_id = f.run_id AS first_scan,
+           nullif(trim(coalesce(json_extract(c.before_value, '$.DisplayVersion'),
+                                json_extract(c.before_value, '$.Version'),
+                                json_extract(c.before_value, '$.main_package.package_version'))), '') AS version_before,
+           nullif(trim(coalesce(json_extract(c.after_value, '$.DisplayVersion'),
+                                json_extract(c.after_value, '$.Version'),
+                                json_extract(c.after_value, '$.main_package.package_version'))), '') AS version_after
+    FROM changes AS c
+    JOIN runs AS r ON r.id = c.run_id
+    JOIN first_observation AS f ON f.source = c.source AND f.scope = c.scope
+    WHERE c.source IN ('programs', 'packages', 'bookmarks')
+)
+SELECT run_id, observed_at, source, scope, item_id,
+       CASE
+           WHEN kind = 'added' AND first_scan THEN 'baseline'
+           WHEN kind = 'added' THEN 'observed_added'
+           WHEN kind = 'removed' THEN 'observed_removed'
+           WHEN source IN ('programs', 'packages') THEN
+               CASE
+                   WHEN version_before IS NOT NULL AND version_after IS NOT NULL
+                        AND version_before <> version_after THEN 'version_changed'
+                   ELSE 'metadata_changed'
+               END
+           WHEN json_remove(before_value, '$.position', '$.parent', '$.folder_path', '$.date_added', '$.date_added_utc')
+             <> json_remove(after_value, '$.position', '$.parent', '$.folder_path', '$.date_added', '$.date_added_utc')
+               THEN 'edited'
+           WHEN json_extract(before_value, '$.parent') IS NOT json_extract(after_value, '$.parent')
+             OR json_extract(before_value, '$.folder_path') IS NOT json_extract(after_value, '$.folder_path')
+               THEN 'moved'
+           WHEN json_extract(before_value, '$.position') IS NOT json_extract(after_value, '$.position')
+               THEN 'position_changed'
+           ELSE 'metadata_changed'
+       END AS event,
+       version_before, version_after, before_value, after_value
+FROM observations;
+"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -47,7 +97,7 @@ CREATE TABLE IF NOT EXISTS changes (
     PRIMARY KEY (run_id, source, scope, item_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS item_history ON changes (source, scope, item_id, run_id);
-"""
+""" + ACTIVITY_VIEW
 
 
 def timestamp() -> str:
