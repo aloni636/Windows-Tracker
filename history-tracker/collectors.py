@@ -222,19 +222,22 @@ def powershell_inventory(query: str, fields: tuple[str, ...]) -> Records:
 def user_settings(home: Path, local: Path, tracked_files: list[str] | None = None) -> Records:
     if tracked_files is None:
         tracked_files = [".gitconfig", ".gource-config", ".wslconfig"]
-    paths = [
-        *(home / os.path.expandvars(path) for path in tracked_files),
-        *sorted((local / "Packages").glob("Microsoft.WindowsTerminal_*/LocalState/settings.json")),
-    ]
+    paths = sorted((local / "Packages").glob("Microsoft.WindowsTerminal_*/LocalState/settings.json"))
     profile = powershell("$PROFILE.CurrentUserAllHosts")
     if profile.strip():
         paths.append(Path(profile.strip()))
+    paths.extend(home / os.path.expandvars(path) for path in tracked_files)
     records = {}
+    seen = set()
     for path in paths:
         try:
-            content = path.read_bytes()
+            target = path.resolve(strict=True)
+            if target in seen:
+                continue
+            content = target.read_bytes()
         except FileNotFoundError:
             continue
+        seen.add(target)
         encoding = "utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
         text = content.decode(encoding, errors="surrogateescape")
         records[str(path.relative_to(home)) if path.is_relative_to(home) else str(path)] = text

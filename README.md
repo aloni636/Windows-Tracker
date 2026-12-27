@@ -27,7 +27,7 @@ The tracker runs in the background and writes results, including failures, to it
 
 For one snapshot per day at midnight, set `"IntervalHours": 24` and `"AtLogon": false` inside `Tracker` in `config.json`, then redeploy the tracker.
 
-To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.json` and redeploy with `.\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables. For example, add `"%APPDATA%/Code/User/settings.json"` to track VS Code settings. Keep the three entries from `config.example.json` if you want their history to continue. The tracker discovers Windows Terminal settings and the PowerShell profile automatically.
+To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.json` and redeploy with `.\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables. The example lists the standard PowerShell 7 profile at `Documents/PowerShell/profile.ps1`. If your Documents folder is redirected, use the path returned by `$PROFILE.CurrentUserAllHosts` in PowerShell 7. Windows Terminal settings and the Windows PowerShell 5.1 profile are also discovered automatically. If the 5.1 profile is a symlink to the same file, the tracker keeps the existing history under the 5.1 path.
 
 ```powershell
 Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo
