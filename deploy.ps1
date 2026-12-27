@@ -1,83 +1,103 @@
-# Run in an elevated Windows PowerShell session as the account to track.
-$ErrorActionPreference = 'Stop'
+param(
+    [Parameter(Mandatory)]
+    [ValidateSet('Tracker', 'WinGet')]
+    [string] $Automation,
 
+    [switch] $RunNow
+)
+
+$ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Open Windows PowerShell as administrator under your own account and rerun deploy.ps1.'
 }
+if ($RunNow -and $Automation -ne 'Tracker') {
+    throw '-RunNow applies to Tracker only.'
+}
 
 $configPath = Join-Path $PSScriptRoot 'config.psd1'
-$config = Import-PowerShellDataFile -LiteralPath $configPath
-if (-not $config.TrackingRepo) {
-    throw "Set TrackingRepo in $configPath."
+$config = if (Test-Path -LiteralPath $configPath) {
+    Import-PowerShellDataFile -LiteralPath $configPath
 }
-if ([IO.Path]::IsPathRooted($config.TrackingRepo)) {
-    $trackingRepo = [IO.Path]::GetFullPath($config.TrackingRepo)
-}
-else {
-    $trackingRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot $config.TrackingRepo))
-}
+else { @{} }
 
-$deployment = Join-Path $env:ProgramFiles 'Windows Tracker'
-$wingetTime = if ($config.WinGetTime) { [TimeSpan]::Parse($config.WinGetTime) } else { [TimeSpan]::FromHours(12) }
-if ($wingetTime -lt [TimeSpan]::Zero -or $wingetTime -ge [TimeSpan]::FromHours(23)) {
-    throw 'Set WinGetTime between 00:00 and 22:59 so both daily runs fit on the same day.'
-}
-
-foreach ($dependency in 'git.exe', 'sqlite3.exe', 'winget.exe') {
-    if (-not (Get-Command $dependency -ErrorAction SilentlyContinue)) {
-        throw "Install $dependency and make it available on PATH before deploying."
-    }
-}
-
-New-Item -ItemType Directory -Path $trackingRepo -Force | Out-Null
-if (-not (Test-Path -LiteralPath (Join-Path $trackingRepo '.git'))) {
-    git init -b main -- "$trackingRepo"
-    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the snapshot repository.' }
-}
-
-New-Item -ItemType Directory -Path $deployment -Force | Out-Null
-foreach ($file in 'track.ps1', 'Tracker') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $deployment -Recurse -Force
-}
-
+$deployment = Join-Path $env:ProgramFiles "Windows Automations\$Automation"
 $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$taskAccount = $identity.User.Value
-$trackerSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
-$updateSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+$standardUser = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Limited
 
-$trackerPath = Join-Path $deployment 'track.ps1'
-$launcher = Join-Path $deployment 'launch_hidden.vbs'
-$pushOption = if ($config.PushSnapshots -eq $true) { '' } else { ' -NoPush' }
-@"
+if ($Automation -eq 'Tracker') {
+    $enabled = $config.Tracker.Enabled -ne $false
+    $interval = if ($null -ne $config.Tracker.IntervalHours) { [int]$config.Tracker.IntervalHours } else { 4 }
+    if ($interval -lt 1 -or $interval -gt 23) {
+        throw 'Tracker.IntervalHours must be between 1 and 23.'
+    }
+    if ($RunNow -and -not $enabled) {
+        throw 'Set Tracker.Enabled before deploying with -RunNow.'
+    }
+
+    $uv = Get-Command uv.exe -CommandType Application
+    $python = & $uv.Source python find --no-project --no-python-downloads '>=3.12'
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $python -PathType Leaf)) {
+        throw 'An installed Python 3.12 or later must be available through uv. Install it with uv python install 3.12.'
+    }
+    & $python -c 'import sqlite3; assert sqlite3.sqlite_version_info >= (3, 38)'
+    if ($LASTEXITCODE -ne 0) { throw 'The selected Python runtime requires SQLite 3.38 or later.' }
+
+    New-Item -ItemType Directory -Path $deployment -Force | Out-Null
+    $trackerPath = Join-Path $deployment 'tracker.py'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'history-tracker\tracker.py') -Destination $trackerPath -Force
+    $launcher = Join-Path $deployment 'launch_hidden.vbs'
+    @"
 Set shell = CreateObject("WScript.Shell")
-WScript.Quit shell.Run("""$windowsPowerShell"" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""$trackerPath"" -RepoDir ""$trackingRepo""$pushOption", 0, True)
+WScript.Quit shell.Run("""$python"" -B ""$trackerPath""", 0, True)
 "@ | Set-Content -LiteralPath $launcher -Encoding Unicode
 
-$trackerAction = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wscript.exe') -Argument ('"{0}"' -f $launcher) -WorkingDirectory $deployment
-$periodic = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today)
-$repetition = (New-ScheduledTaskTrigger -Once -At ([datetime]::Today) -RepetitionInterval (New-TimeSpan -Hours 4) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
-$periodic.Repetition = $repetition
-$logon = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
-$standardUser = New-ScheduledTaskPrincipal -UserId $taskAccount -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName 'Windows-Tracking' -Action $trackerAction -Trigger @($periodic, $logon) -Principal $standardUser -Settings $trackerSettings -Force | Out-Null
-
-$upgradePath = Join-Path $deployment 'upgrade.ps1'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
-foreach ($scope in 'user', 'machine') {
-    $runLevel = 'Limited'
-    $runTime = [datetime]::Today.Add($wingetTime)
-    if ($scope -eq 'machine') {
-        $runLevel = 'Highest'
-        $runTime = $runTime.AddHours(1)
+    $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wscript.exe') -Argument ('//B "{0}"' -f $launcher) -WorkingDirectory $deployment
+    $periodic = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today)
+    $periodic.Repetition = (New-ScheduledTaskTrigger -Once -At ([datetime]::Today) -RepetitionInterval (New-TimeSpan -Hours $interval) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+    $triggers = @($periodic)
+    if ($config.Tracker.AtLogon -ne $false) {
+        $triggers += New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
     }
-    $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Scope {1}' -f $upgradePath, $scope
-    $action = New-ScheduledTaskAction -Execute $windowsPowerShell -Argument $arguments -WorkingDirectory $deployment
-    $trigger = New-ScheduledTaskTrigger -Daily -At $runTime
-    $taskPrincipal = New-ScheduledTaskPrincipal -UserId $taskAccount -LogonType Interactive -RunLevel $runLevel
-    Register-ScheduledTask -TaskName "Windows-Tracking-WinGet-$scope" -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $updateSettings -Force | Out-Null
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -Disable:(-not $enabled)
+    Register-ScheduledTask -TaskName 'Windows-Tracking' -Action $action -Trigger $triggers -Principal $standardUser -Settings $settings -Force | Out-Null
+    if ($RunNow) { Start-ScheduledTask -TaskName 'Windows-Tracking' }
+}
+else {
+    function ConvertTo-WinGetTime {
+        param([string] $Time)
+        [TimeSpan]::ParseExact($Time, 'hh\:mm', [Globalization.CultureInfo]::InvariantCulture)
+    }
+
+    Get-Command winget.exe -CommandType Application | Out-Null
+    $userTime = if ($config.WinGet.UserTime) { ConvertTo-WinGetTime $config.WinGet.UserTime }
+        elseif ($config.WinGetTime) { ConvertTo-WinGetTime $config.WinGetTime }
+        else { [TimeSpan]::FromHours(12) }
+    $machineTime = if ($config.WinGet.MachineTime) { ConvertTo-WinGetTime $config.WinGet.MachineTime }
+        elseif ($config.WinGetTime) { $userTime.Add([TimeSpan]::FromHours(1)) }
+        else { [TimeSpan]::FromHours(13) }
+
+    New-Item -ItemType Directory -Path $deployment -Force | Out-Null
+    $upgradePath = Join-Path $deployment 'winget-upgrade.ps1'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
+    foreach ($scope in 'user', 'machine') {
+        if ($scope -eq 'user') {
+            $taskPrincipal = $standardUser
+            $runTime = $userTime
+            $enabled = $config.WinGet.UserEnabled -ne $false
+        }
+        else {
+            $taskPrincipal = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Highest
+            $runTime = $machineTime
+            $enabled = $config.WinGet.MachineEnabled -ne $false
+        }
+        $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Scope {1}' -f $upgradePath, $scope
+        $action = New-ScheduledTaskAction -Execute $windowsPowerShell -Argument $arguments -WorkingDirectory $deployment
+        $trigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add($runTime))
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3) -Disable:(-not $enabled)
+        Register-ScheduledTask -TaskName "Windows-Tracking-WinGet-$scope" -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
+    }
 }
 
-Start-ScheduledTask -TaskName 'Windows-Tracking'
-Write-Host "Deployed to $deployment and started the tracker. See README.md for logs and task commands."
+Write-Host "Deployed $Automation to $deployment."

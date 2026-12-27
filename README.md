@@ -1,29 +1,76 @@
-# Windows Tracker
+# Windows Automations
 
-Windows Tracker snapshots browser bookmarks, installed software, and selected user settings into a separate Git repository.
+A hub for recurring Windows automation. The history tracker and the WinGet updater have separate deployments and schedules.
 
-## Deploy or update
+## Deploy
 
-1. Copy `config.example.psd1` to `config.psd1` if you do not have one. Point `TrackingRepo` to your existing snapshot repository. Relative paths resolve from this checkout.
-2. From an elevated Windows PowerShell window under your own account, run `.\deploy.ps1`. Git, SQLite, and WinGet must already be on PATH. The Voicemeeter module is optional.
+Open Windows PowerShell as administrator under your own account. Optionally copy `config.example.psd1` to `config.psd1` and edit the schedule or enabled settings for each automation.
 
-Deployment copies scripts to `%ProgramFiles%\Windows Tracker`, registers the tasks for your account, and starts a tracking run. Use the same command after pulling changes. The old `Deployment` config key is no longer used. `setup.ps1` handles optional PowerShell profile linking and Voicemeeter setup.
+```powershell
+.\deploy.ps1 -Automation Tracker -RunNow
+.\deploy.ps1 -Automation WinGet
+```
 
-## Schedule and logs
+Deploy one target when its code or schedule changes. The scripts are installed under `%ProgramFiles%\Windows Automations`, so the tasks can run after you move the checkout. The tracker requires `uv` and an installed Python 3.12 or later. Install a compatible runtime with `uv python install 3.12` if needed. The WinGet task requires App Installer.
 
-| Task | Schedule while signed in | Log |
+| Task | Default schedule while signed in | Log |
 | --- | --- | --- |
 | `Windows-Tracking` | At sign-in and every four hours from midnight | `%LOCALAPPDATA%\Windows Tracker\track.log` |
-| `Windows-Tracking-WinGet-user` | Daily at `WinGetTime` (noon by default) | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
-| `Windows-Tracking-WinGet-machine` | Daily one hour later, with elevation | `%ProgramFiles%\Windows Tracker\winget-machine.log` |
+| `Windows-Tracking-WinGet-user` | Daily at noon, user scope | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
+| `Windows-Tracking-WinGet-machine` | Daily at 1 p.m., machine scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-machine.log` |
 
-The WinGet tasks run silent bulk upgrades for their respective scopes. The machine task uses Task Scheduler elevation so it can run unattended. Each WinGet log contains the latest run. The scheduled tracker commits locally. Set `PushSnapshots = $true` in `config.psd1` and redeploy to enable pushes to your configured `origin/main`.
-
-Inspect results or start another tracking run from an elevated Windows PowerShell session.
+The WinGet tasks run silent bulk upgrades for their respective scopes. Each WinGet log contains the latest run.
 
 ```powershell
 Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo
 Start-ScheduledTask -TaskName 'Windows-Tracking'
 ```
 
-To try the tracker without changing the snapshot repository or pushing anything, run `.\track.ps1 -DisableGit -RepoDir .\TestRepo`.
+To add another recurring automation, put standalone scripts in `scripts/` or give a project its own directory. Add a deployment target that installs only that automation’s files and registers its own tasks and schedule.
+
+## History tracker
+
+The Python project in `history-tracker/` records bookmark, search engine, software inventory, and settings changes in `%LOCALAPPDATA%\Windows Tracker\history.sqlite3`. It compares structured records by stable source-specific IDs. Failed collectors retain the last successfully collected state. View per-run errors in `collector_results`.
+
+Run a collection against a separate database or run the regression tests from the repository root.
+
+```powershell
+uv run --project history-tracker python history-tracker/tracker.py --db "$env:TEMP\tracker-test.sqlite3" --no-toast
+uv run --project history-tracker python -m unittest discover -s history-tracker
+```
+
+### Backfill the local Git snapshots
+
+```powershell
+uv run --project history-tracker python history-tracker/import_git.py ..\Windows-Tracking
+```
+
+The importer replays committed snapshots along the selected branch’s first-parent history and records each commit SHA in `imported_commits`. The default ref is `HEAD`. You can pass `--ref` to select another local ref or `--db` to test with a separate database. Rerunning the same import skips already imported commits. It reads committed files and leaves the Git repository untouched.
+
+Imported records use `git:` scopes in `changes`. Some older exports omit package versions or use browser display names in place of stable profile identifiers. The importer keeps those records queryable without guessing how to match them to live identities. `current_items` contains the live inventory.
+
+### Example queries
+
+```sql
+-- Current WinGet inventory.
+SELECT json_extract(value, '$.PackageIdentifier') AS package,
+       json_extract(value, '$.Version') AS version
+FROM current_items WHERE source = 'packages' AND scope = 'winget'
+ORDER BY package;
+
+-- Imported and live version history for one WinGet package.
+SELECT r.started_at, c.scope,
+       json_extract(c.before_value, '$.Version') AS old_version,
+       json_extract(c.after_value, '$.Version') AS new_version
+FROM changes AS c JOIN runs AS r ON r.id = c.run_id
+WHERE c.source = 'packages' AND c.scope IN ('winget', 'git:winget')
+  AND lower(coalesce(json_extract(c.after_value, '$.PackageIdentifier'),
+                     json_extract(c.before_value, '$.PackageIdentifier'))) = lower('Microsoft.PowerToys')
+  AND old_version IS NOT new_version
+ORDER BY r.started_at;
+
+-- Recent removals, including anything carried forward from Git snapshots.
+SELECT r.started_at, c.source, c.scope, c.item_id, c.before_value
+FROM changes AS c JOIN runs AS r ON r.id = c.run_id
+WHERE c.kind = 'removed' ORDER BY r.started_at DESC LIMIT 25;
+```
