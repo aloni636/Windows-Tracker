@@ -5,7 +5,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from tracker import chromium_bookmarks, copy_browser_database, record_run
+from collectors import chromium_bookmarks, copy_browser_database
+from history import record_run
 
 
 class HistoryTests(unittest.TestCase):

@@ -45,8 +45,11 @@ if ($Automation -eq 'Tracker') {
     if ($LASTEXITCODE -ne 0) { throw 'The selected Python runtime requires SQLite 3.38 or later.' }
 
     New-Item -ItemType Directory -Path $deployment -Force | Out-Null
+    $trackerSource = Join-Path $PSScriptRoot 'history-tracker'
+    foreach ($file in 'collectors.py', 'history.py', 'tracker.py') {
+        Copy-Item -LiteralPath (Join-Path $trackerSource $file) -Destination $deployment -Force
+    }
     $trackerPath = Join-Path $deployment 'tracker.py'
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'history-tracker\tracker.py') -Destination $trackerPath -Force
     $launcher = Join-Path $deployment 'launch_hidden.vbs'
     @"
 Set shell = CreateObject("WScript.Shell")

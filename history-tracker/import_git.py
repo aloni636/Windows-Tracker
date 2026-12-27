@@ -11,7 +11,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tracker import SCHEMA, Records, chromium_bookmark_records, object_id, record_scope, winget_package_records
+from collectors import chromium_bookmark_records, object_id, winget_package_records
+from history import SCHEMA, Records, record_scope
 
 IMPORT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS imported_commits (
