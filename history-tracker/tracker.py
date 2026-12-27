@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 type Records = dict[str, Any]
 type Collection = tuple[str, str, Records | Exception]
@@ -121,23 +121,26 @@ def chromium_bookmarks(profile: Path) -> Records:
     if not path.is_file():
         return {}
 
+    return chromium_bookmark_records(json.loads(path.read_text(encoding="utf-8-sig")), profile.name)
+
+
+def chromium_bookmark_records(document: dict, profile: str) -> Records:
     records = {}
 
     def visit(node: dict, parent: str | None, position: int) -> None:
         identifier = node.get("guid") or node["id"]
-        key = object_id(profile.name, identifier)
+        key = object_id(profile, identifier)
         if key in records:
-            raise ValueError(f"Duplicate bookmark ID in {profile.name}")
+            raise ValueError(f"Duplicate bookmark ID in {profile}")
         fields = ("name", "type", "url", "date_added")
         records[key] = {
             **{field: node[field] for field in fields if field in node},
-            "profile": profile.name, "id": identifier, "parent": parent, "position": position,
+            "profile": profile, "id": identifier, "parent": parent, "position": position,
         }
         for index, child in enumerate(node.get("children", [])):
             visit(child, identifier, index)
 
-    roots = json.loads(path.read_text(encoding="utf-8-sig"))["roots"]
-    for index, (_, node) in enumerate(sorted(roots.items())):
+    for index, (_, node) in enumerate(sorted(document["roots"].items())):
         visit(node, None, index)
     return records
 
@@ -191,8 +194,10 @@ def winget_packages() -> Records:
             "winget.exe", "export", "--output", str(output), "--include-versions",
             "--accept-source-agreements", "--disable-interactivity",
         ], timeout=180)
-        document = json.loads(output.read_text(encoding="utf-8-sig"))
+        return winget_package_records(json.loads(output.read_text(encoding="utf-8-sig")))
 
+
+def winget_package_records(document: dict) -> Records:
     records = {}
     for source in document["Sources"]:
         details = source["SourceDetails"]
@@ -328,6 +333,7 @@ def timestamp() -> str:
 
 def record_scope(
     db: sqlite3.Connection, run_id: int, source: str, scope: str, records: Records,
+    *, baseline: Literal["current_items", "imported_items"] = "current_items",
 ) -> None:
     db.execute("DELETE FROM incoming")
     db.executemany(
@@ -335,31 +341,31 @@ def record_scope(
         ((key, json.dumps(value, sort_keys=True, separators=(",", ":")))
          for key, value in records.items()),
     )
-    db.execute("""
+    db.execute(f"""
         INSERT INTO changes
         SELECT :run_id, :source, :scope, incoming.item_id,
                CASE WHEN old.item_id IS NULL THEN 'added' ELSE 'updated' END,
                old.value, incoming.value
         FROM incoming
-        LEFT JOIN current_items AS old
+        LEFT JOIN {baseline} AS old
             ON old.source = :source AND old.scope = :scope AND old.item_id = incoming.item_id
         WHERE old.item_id IS NULL OR old.value <> incoming.value
         UNION ALL
         SELECT :run_id, :source, :scope, old.item_id, 'removed', old.value, NULL
-        FROM current_items AS old
+        FROM {baseline} AS old
         WHERE old.source = :source AND old.scope = :scope
           AND NOT EXISTS (SELECT 1 FROM incoming WHERE incoming.item_id = old.item_id)
     """, {"run_id": run_id, "source": source, "scope": scope})
-    db.execute("""
-        DELETE FROM current_items
+    db.execute(f"""
+        DELETE FROM {baseline}
         WHERE source = ? AND scope = ?
-          AND NOT EXISTS (SELECT 1 FROM incoming WHERE incoming.item_id = current_items.item_id)
+          AND NOT EXISTS (SELECT 1 FROM incoming WHERE incoming.item_id = {baseline}.item_id)
     """, (source, scope))
-    db.execute("""
-        INSERT INTO current_items
+    db.execute(f"""
+        INSERT INTO {baseline}
         SELECT ?, ?, item_id, value FROM incoming WHERE true
         ON CONFLICT (source, scope, item_id) DO UPDATE SET value = excluded.value
-        WHERE current_items.value <> excluded.value
+        WHERE {baseline}.value <> excluded.value
     """, (source, scope))
 
 
