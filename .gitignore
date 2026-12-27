@@ -16,8 +16,9 @@ Thumbs.db
 *.psess
 *.pdb
 
-# Ignore environment file
-config.psd1
+# Ignore local deployment settings
+/config.json
+/config.psd1
 
 # Python bytecode and virtual environments
 __pycache__/

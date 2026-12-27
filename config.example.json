@@ -1,0 +1,18 @@
+{
+  "Tracker": {
+    "Enabled": true,
+    "IntervalHours": 4,
+    "AtLogon": true,
+    "ShowToast": false,
+    "TrackedFiles": [
+      ".gitconfig",
+      ".gource-config",
+      ".wslconfig"
+    ]
+  },
+  "WinGet": {
+    "UserEnabled": true,
+    "StartTime": "12:00",
+    "MachineEnabled": true
+  }
+}

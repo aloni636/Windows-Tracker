@@ -4,7 +4,7 @@ A hub for recurring Windows automation. The history tracker and the WinGet updat
 
 ## Deploy
 
-Open Windows PowerShell as administrator under your own account. Optionally copy `config.example.psd1` to `config.psd1` and edit the schedule or enabled settings for each automation.
+Open Windows PowerShell as administrator under your own account. Optionally copy `config.example.json` to `config.json` and edit the schedule or enabled settings for each automation. An existing `config.psd1` is used when `config.json` is absent.
 
 ```powershell
 .\deploy.ps1 -Automation Tracker -RunNow
@@ -23,11 +23,11 @@ The WinGet tasks keep per-user installations in the standard user context and us
 
 `WinGet.StartTime` sets the start of the sequence. Existing `UserTime` settings still work as a fallback. When both passes are enabled, the Task Scheduler operational log lets completion of the machine task trigger the user task. A single enabled pass runs at `StartTime`, with `MachineTime` available as an override for a standalone machine pass.
 
-The tracker runs in the background and writes results, including failures, to its log. Set `ShowToast = $true` inside `Tracker` in `config.psd1` and redeploy the tracker if you want a Windows toast after every run. For a one-off notification from a manual run, pass `--toast`.
+The tracker runs in the background and writes results, including failures, to its log. Set `"ShowToast": true` inside `Tracker` in `config.json` and redeploy the tracker if you want a Windows toast after every run. For a one-off notification from a manual run, pass `--toast`.
 
-For one snapshot per day at midnight, set `IntervalHours = 24` and `AtLogon = $false` inside `Tracker` in `config.psd1`, then redeploy the tracker.
+For one snapshot per day at midnight, set `"IntervalHours": 24` and `"AtLogon": false` inside `Tracker` in `config.json`, then redeploy the tracker.
 
-To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.psd1` and redeploy with `.\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables such as `%APPDATA%\Code\User\settings.json`. Keep the three entries from `config.example.psd1` if you want their history to continue. The tracker discovers Windows Terminal settings and the PowerShell profile automatically.
+To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.json` and redeploy with `.\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables. For example, add `"%APPDATA%/Code/User/settings.json"` to track VS Code settings. Keep the three entries from `config.example.json` if you want their history to continue. The tracker discovers Windows Terminal settings and the PowerShell profile automatically.
 
 ```powershell
 Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo

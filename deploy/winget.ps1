@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][hashtable] $Config,
+    [Parameter(Mandatory)][pscustomobject] $Config,
     [Parameter(Mandatory)][string] $Deployment,
     [Parameter(Mandatory)][Security.Principal.WindowsIdentity] $Identity
 )

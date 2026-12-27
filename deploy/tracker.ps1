@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][hashtable] $Config,
+    [Parameter(Mandatory)][pscustomobject] $Config,
     [Parameter(Mandatory)][string] $Deployment,
     [Parameter(Mandatory)][Security.Principal.WindowsIdentity] $Identity,
     [switch] $RunNow
@@ -16,7 +16,7 @@ if ($RunNow -and -not $enabled) {
 }
 
 $trackedFiles = $null
-if ($config.Tracker -and $config.Tracker.ContainsKey('TrackedFiles')) {
+if ($config.Tracker -and $config.Tracker.PSObject.Properties['TrackedFiles']) {
     $trackedFiles = $config.Tracker.TrackedFiles
     if ($trackedFiles -isnot [array]) {
         throw 'Tracker.TrackedFiles must be an array of paths.'

@@ -16,11 +16,27 @@ if ($RunNow -and $Automation -ne 'Tracker') {
     throw '-RunNow applies to Tracker only.'
 }
 
-$configPath = Join-Path $PSScriptRoot 'config.psd1'
+$configPath = Join-Path $PSScriptRoot 'config.json'
+$legacyConfigPath = Join-Path $PSScriptRoot 'config.psd1'
 $config = if (Test-Path -LiteralPath $configPath) {
-    Import-PowerShellDataFile -LiteralPath $configPath
+    $json = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8
+    if (-not $json -or -not $json.TrimStart().StartsWith('{')) {
+        throw 'config.json must contain a JSON object.'
+    }
+    ConvertFrom-Json -InputObject $json
 }
-else { @{} }
+elseif (Test-Path -LiteralPath $legacyConfigPath) {
+    Import-PowerShellDataFile -LiteralPath $legacyConfigPath |
+        ConvertTo-Json -Depth 20 | ConvertFrom-Json
+}
+else {
+    [pscustomobject]@{}
+}
+foreach ($section in 'Tracker', 'WinGet') {
+    if ($null -ne $config.$section -and $config.$section -isnot [pscustomobject]) {
+        throw "The $section config section must be an object."
+    }
+}
 
 $deployment = Join-Path $env:ProgramFiles "Windows Automations\$Automation"
 
