@@ -51,9 +51,10 @@ if ($Automation -eq 'Tracker') {
     }
     $trackerPath = Join-Path $deployment 'tracker.py'
     $launcher = Join-Path $deployment 'launch_hidden.vbs'
+    $toastArgument = if ($config.Tracker.ShowToast -eq $true) { ' --toast' } else { '' }
     @"
 Set shell = CreateObject("WScript.Shell")
-WScript.Quit shell.Run("""$python"" -B ""$trackerPath""", 0, True)
+WScript.Quit shell.Run("""$python"" -B ""$trackerPath""$toastArgument", 0, True)
 "@ | Set-Content -LiteralPath $launcher -Encoding Unicode
 
     $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wscript.exe') -Argument ('//B "{0}"' -f $launcher) -WorkingDirectory $deployment

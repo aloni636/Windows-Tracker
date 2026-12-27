@@ -3,6 +3,7 @@
         Enabled       = $true
         IntervalHours = 4
         AtLogon       = $true
+        ShowToast     = $false
     }
 
     WinGet = @{

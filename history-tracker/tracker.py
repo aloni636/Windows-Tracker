@@ -29,7 +29,10 @@ def notify(title: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, help="Path to the SQLite history database")
-    parser.add_argument("--no-toast", action="store_true", help="Suppress the completion notification")
+    notifications = parser.add_mutually_exclusive_group()
+    notifications.add_argument("--toast", action="store_true", help="Show a Windows notification when tracking finishes")
+    notifications.add_argument("--no-toast", dest="toast", action="store_false", help="Suppress notifications (default)")
+    parser.set_defaults(toast=False)
     args = parser.parse_args()
     data_directory = Path(os.environ["LOCALAPPDATA"]) / "Windows Tracker"
     database = args.db or data_directory / "history.sqlite3"
@@ -46,7 +49,7 @@ def main() -> int:
         status = "failed"
         logging.error("SQLite tracking failed: %s", error_summary(error))
         print(f"Tracking failed. See {log}.", file=sys.stderr)
-    if not args.no_toast:
+    if args.toast:
         title = {
             "success": "Tracking complete",
             "partial": "Tracking completed with errors",
