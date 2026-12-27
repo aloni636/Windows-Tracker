@@ -27,3 +27,6 @@ deployment
 
 # Ignore experimentation
 TestRepo
+# Python bytecode and virtual environments
+__pycache__/
+.venv/
