@@ -4,14 +4,16 @@ param(
     [string]$Scope
 )
 
-$logDirectory = if ($Scope -eq 'machine') { $PSScriptRoot } else { Join-Path $env:LOCALAPPDATA 'Windows Tracker' }
-New-Item -ItemType Directory -Path $logDirectory -Force -ErrorAction Stop | Out-Null
-$logPath = Join-Path $logDirectory "winget-$Scope.log"
+$logPath = Join-Path $PSScriptRoot "winget-$Scope.log"
 $exitCode = 1
-Start-Transcript -Path $logPath -Force -ErrorAction Stop | Out-Null
+Start-Transcript -LiteralPath $logPath -Force -ErrorAction Stop | Out-Null
 try {
-    $winget = Get-Command winget.exe -CommandType Application -ErrorAction Stop
-    & $winget.Source upgrade --all --scope $Scope --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+    $appInstaller = Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller' -ErrorAction Stop |
+        Where-Object PackageFamilyName -EQ 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' |
+        Sort-Object Version -Descending | Select-Object -First 1
+    if (-not $appInstaller.InstallLocation) { throw 'Microsoft App Installer is unavailable.' }
+    $winget = Join-Path $appInstaller.InstallLocation 'winget.exe'
+    & $winget upgrade --all --scope $Scope --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
     $exitCode = $LASTEXITCODE
     Write-Host "WinGet exit code: $exitCode"
     # 0x8A15002B means no applicable update.

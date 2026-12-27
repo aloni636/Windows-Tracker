@@ -24,7 +24,6 @@ else { @{} }
 
 $deployment = Join-Path $env:ProgramFiles "Windows Automations\$Automation"
 $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$standardUser = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Limited
 
 if ($Automation -eq 'Tracker') {
     $enabled = $config.Tracker.Enabled -ne $false
@@ -65,6 +64,7 @@ WScript.Quit shell.Run("""$python"" -B ""$trackerPath""$toastArgument", 0, True)
         $triggers += New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
     }
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -Disable:(-not $enabled)
+    $standardUser = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName 'Windows-Tracking' -Action $action -Trigger $triggers -Principal $standardUser -Settings $settings -Force | Out-Null
     if ($RunNow) { Start-ScheduledTask -TaskName 'Windows-Tracking' }
 }
@@ -74,7 +74,9 @@ else {
         [TimeSpan]::ParseExact($Time, 'hh\:mm', [Globalization.CultureInfo]::InvariantCulture)
     }
 
-    Get-Command winget.exe -CommandType Application | Out-Null
+    if (-not (Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller')) {
+        throw 'Install Microsoft App Installer before deploying the WinGet tasks.'
+    }
     $userTime = if ($config.WinGet.UserTime) { ConvertTo-WinGetTime $config.WinGet.UserTime }
         elseif ($config.WinGetTime) { ConvertTo-WinGetTime $config.WinGetTime }
         else { [TimeSpan]::FromHours(12) }
@@ -85,14 +87,13 @@ else {
     New-Item -ItemType Directory -Path $deployment -Force | Out-Null
     $upgradePath = Join-Path $deployment 'winget-upgrade.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
+    $taskPrincipal = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Highest
     foreach ($scope in 'user', 'machine') {
         if ($scope -eq 'user') {
-            $taskPrincipal = $standardUser
             $runTime = $userTime
             $enabled = $config.WinGet.UserEnabled -ne $false
         }
         else {
-            $taskPrincipal = New-ScheduledTaskPrincipal -UserId $identity.User.Value -LogonType Interactive -RunLevel Highest
             $runTime = $machineTime
             $enabled = $config.WinGet.MachineEnabled -ne $false
         }
