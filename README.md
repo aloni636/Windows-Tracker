@@ -27,6 +27,8 @@ The tracker runs in the background and writes results, including failures, to it
 
 For one snapshot per day at midnight, set `IntervalHours = 24` and `AtLogon = $false` inside `Tracker` in `config.psd1`, then redeploy the tracker.
 
+To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.psd1` and redeploy with `.\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables such as `%APPDATA%\Code\User\settings.json`. Keep the three entries from `config.example.psd1` if you want their history to continue. The tracker discovers Windows Terminal settings and the PowerShell profile automatically.
+
 ```powershell
 Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo
 Start-ScheduledTask -TaskName 'Windows-Tracking'

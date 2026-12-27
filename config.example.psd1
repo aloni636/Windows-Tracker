@@ -4,6 +4,13 @@
         IntervalHours = 4
         AtLogon       = $true
         ShowToast     = $false
+        # Paths relative to your home folder, absolute paths, or paths with %ENV_VAR%.
+        TrackedFiles = @(
+            '.gitconfig'
+            '.gource-config'
+            '.wslconfig'
+            # '%APPDATA%\Code\User\settings.json'
+        )
     }
 
     WinGet = @{

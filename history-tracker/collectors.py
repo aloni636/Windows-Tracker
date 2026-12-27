@@ -219,9 +219,11 @@ def powershell_inventory(query: str, fields: tuple[str, ...]) -> Records:
     return {object_id(*(str(row[field]).casefold() for field in fields[:2])): row for row in rows}
 
 
-def user_settings(home: Path, local: Path) -> Records:
+def user_settings(home: Path, local: Path, tracked_files: list[str] | None = None) -> Records:
+    if tracked_files is None:
+        tracked_files = [".gitconfig", ".gource-config", ".wslconfig"]
     paths = [
-        home / ".gitconfig", home / ".gource-config", home / ".wslconfig",
+        *(home / os.path.expandvars(path) for path in tracked_files),
         *sorted((local / "Packages").glob("Microsoft.WindowsTerminal_*/LocalState/settings.json")),
     ]
     profile = powershell("$PROFILE.CurrentUserAllHosts")
@@ -250,7 +252,7 @@ def voicemeeter_profile() -> Records:
         return {"profile": path.read_text(encoding="utf-8-sig")}
 
 
-def collect() -> Iterator[Collection]:
+def collect(tracked_files: list[str] | None = None) -> Iterator[Collection]:
     home = Path.home()
     local = Path(os.environ["LOCALAPPDATA"])
     roaming = Path(os.environ["APPDATA"])
@@ -268,7 +270,7 @@ def collect() -> Iterator[Collection]:
             "Get-AppxPackage", ("PackageFamilyName", "Architecture", "Name", "Version", "Publisher",
                                "IsDevelopmentMode", "NonRemovable"),
         )),
-        ("settings", "home", lambda: user_settings(home, local)),
+        ("settings", "home", lambda: user_settings(home, local, tracked_files)),
         ("settings", "voicemeeter", voicemeeter_profile),
     ]
     for browser, root in (

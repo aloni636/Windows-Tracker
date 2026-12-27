@@ -1,6 +1,7 @@
 """Run Windows inventory collection and record its history."""
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -42,7 +43,11 @@ def main() -> int:
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.info("Starting SQLite collection")
     try:
-        run_id, status = record_run(database, collect())
+        settings_path = Path(__file__).with_name("tracked-files.json")
+        tracked_files = None
+        if settings_path.exists():
+            tracked_files = json.loads(settings_path.read_text(encoding="utf-8-sig"))["TrackedFiles"]
+        run_id, status = record_run(database, collect(tracked_files))
         logging.info("SQLite run %s finished with status %s", run_id, status)
         print(f"Run {run_id}: {status}. Database: {database}")
     except Exception as error:

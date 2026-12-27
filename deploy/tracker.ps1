@@ -15,6 +15,19 @@ if ($RunNow -and -not $enabled) {
     throw 'Set Tracker.Enabled before deploying with -RunNow.'
 }
 
+$trackedFiles = $null
+if ($config.Tracker -and $config.Tracker.ContainsKey('TrackedFiles')) {
+    $trackedFiles = $config.Tracker.TrackedFiles
+    if ($trackedFiles -isnot [array]) {
+        throw 'Tracker.TrackedFiles must be an array of paths.'
+    }
+    foreach ($path in $trackedFiles) {
+        if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path)) {
+            throw 'Each Tracker.TrackedFiles entry must be a nonempty string.'
+        }
+    }
+}
+
 $uv = Get-Command uv.exe -CommandType Application
 $python = & $uv.Source python find --no-project --no-python-downloads '>=3.12'
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $python -PathType Leaf)) {
@@ -29,6 +42,9 @@ foreach ($file in 'collectors.py', 'history.py', 'tracker.py') {
     Copy-Item -LiteralPath (Join-Path $trackerSource $file) -Destination $deployment -Force
 }
 $trackerPath = Join-Path $deployment 'tracker.py'
+$settingsPath = Join-Path $deployment 'tracked-files.json'
+$settingsJson = ConvertTo-Json -InputObject @{ TrackedFiles = $trackedFiles }
+Set-Content -LiteralPath $settingsPath -Value $settingsJson -Encoding UTF8
 $launcher = Join-Path $deployment 'launch_hidden.vbs'
 $toastArgument = if ($config.Tracker.ShowToast -eq $true) { ' --toast' } else { '' }
 @"
