@@ -16,14 +16,8 @@ Thumbs.db
 *.psess
 *.pdb
 
-# Ignore hidden powershell window vbs file trick
-launch_hidden.vbs
-
 # Ignore environment file
 config.psd1
-
-# ignore deployment
-deployment
 
 # Python bytecode and virtual environments
 __pycache__/
