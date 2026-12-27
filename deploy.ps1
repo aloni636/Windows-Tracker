@@ -1,172 +1,82 @@
-# This script initializes the Git repo, sets up directory structure and registers scheduled tracking tasks.
+# Run in an elevated Windows PowerShell session as the account to track.
+$ErrorActionPreference = 'Stop'
 
-function Write-Deploy {
-    param([Parameter(Mandatory)][string] $Message)
-    Write-Host "[deploy] $Message"
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Open Windows PowerShell as administrator under your own account and rerun deploy.ps1.'
 }
 
-function Import-PowerShellDataFile-With-Validation {
-    param(
-        [Parameter(Mandatory)]
-        [string] $Path,
-
-        [Parameter(Mandatory)]
-        [string[]] $RequiredKeys
-    )
-
-    if (-not (Test-Path $Path)) {
-        $req = $RequiredKeys -join ", "
-        throw "Data file not found: $Path. Required keys: $req"
-    }
-
-    $data = Import-PowerShellDataFile -Path $Path
-
-    $missing = $RequiredKeys | Where-Object { -not $data.ContainsKey($_) }
-
-    if ($missing.Count -gt 0) {
-        $req = $RequiredKeys -join ", "
-        $miss = $missing -join ", "
-        throw "Missing required keys in '$Path'. Required: $req. Missing: $miss"
-    }
-
-    return $data
+$configPath = Join-Path $PSScriptRoot 'config.psd1'
+$config = Import-PowerShellDataFile -LiteralPath $configPath
+if (-not $config.TrackingRepo) {
+    throw "Set TrackingRepo in $configPath."
+}
+if ([IO.Path]::IsPathRooted($config.TrackingRepo)) {
+    $trackingRepo = [IO.Path]::GetFullPath($config.TrackingRepo)
+}
+else {
+    $trackingRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot $config.TrackingRepo))
 }
 
-# Elevation check: Relaunch as admin if not already
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host "Script requires admin to register tasks to the scheduler. Relaunching with sudo..."
-    sudo powershell -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path
-    exit
+$deployment = Join-Path $env:ProgramFiles 'Windows Tracker'
+$wingetTime = if ($config.WinGetTime) { [TimeSpan]::Parse($config.WinGetTime) } else { [TimeSpan]::FromHours(12) }
+if ($wingetTime -lt [TimeSpan]::Zero -or $wingetTime -ge [TimeSpan]::FromHours(23)) {
+    throw 'Set WinGetTime between 00:00 and 22:59 so both daily runs fit on the same day.'
 }
 
-# Ensure the script is using default windows PowerShell
-if ($PSVersionTable.PSEdition -ne 'Desktop') {
-    throw "Script is intended to run in Windows PowerShell (not PowerShell Core). Please use the default PowerShell."
-}
-
-# Ensure Git is installed
-Write-Deploy "Validating git.exe installation..."
-if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
-    Write-Host "Git not found. Installing via winget..."
-    winget install --id=Git.Git --silent --accept-package-agreements --accept-source-agreements
-    if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
-        throw "Git installation failed or not found in PATH. Please install manually."
+foreach ($dependency in 'git.exe', 'sqlite3.exe', 'winget.exe') {
+    if (-not (Get-Command $dependency -ErrorAction SilentlyContinue)) {
+        throw "Install $dependency and make it available on PATH before deploying."
     }
 }
 
-# Ensure Voicemeeter module is installed
-Write-Deploy "Validating Voicemeeter module installation..."
-if (-not (Get-Module -ListAvailable -Name Voicemeeter)) {
-    Write-Deploy "Installing Voicemeeter API wrapper."
-    Install-Module -Name Voicemeeter -Scope CurrentUser
+New-Item -ItemType Directory -Path $trackingRepo -Force | Out-Null
+if (-not (Test-Path -LiteralPath (Join-Path $trackingRepo '.git'))) {
+    git init -b main -- "$trackingRepo"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the snapshot repository.' }
 }
 
-Write-Deploy "Loading config file '.\config.psd1'"
-$Config = Import-PowerShellDataFile-With-Validation -Path ".\config.psd1" -RequiredKeys @(
-    "TrackingRepo",
-    "Deployment"
-)
-$TrackingRepo = Resolve-Path $Config.TrackingRepo
-$Deployment = New-Item -ItemType Directory -Path $Config.Deployment -Force
-$TaskName = "Windows-Tracking"
-
-# Init tracking repo of 
-if (-not (Test-Path $TrackingRepo)) {
-    Write-Host "$TrackingRepo not found. Creating automatically..."
-    New-Item $TrackingRepo -ItemType Directory
-}
-# Init Git repo if not already
-if (-not (Test-Path (Join-Path $TrackingRepo ".git"))) {
-    git init $TrackingRepo
+New-Item -ItemType Directory -Path $deployment -Force | Out-Null
+foreach ($file in 'track.ps1', 'upgrade.ps1', 'Tracker') {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $deployment -Recurse -Force
 }
 
-# Ensure SQLite is installed
-Write-Deploy "Validating sqlite3.exe installation..."
-if (-not (Get-Command sqlite3.exe -ErrorAction SilentlyContinue)) {
-    Write-Host "SQLite not found. Installing via winget..."
-    winget install --id=SQLite.sqlite --silent --accept-package-agreements --accept-source-agreements
-    if (-not (Get-Command sqlite3.exe -ErrorAction SilentlyContinue)) {
-        throw "SQLite installation failed or not found in PATH. Please install manually."
-    }
-}
+$windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$taskAccount = $identity.User.Value
+$trackerSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+$updateSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 
-# Stop task before touching deployment
-if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
-    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-}
-# cleanup deployment and copy track.ps1 to deployment
-Write-Deploy "Cleaning up '${Deployment}'"
-Get-ChildItem $Deployment -Recurse -Force | Remove-Item -Recurse -Force
-Copy-Item (Join-Path $PSScriptRoot "track.ps1") -Destination $Deployment -Force
-Copy-Item (Join-Path $PSScriptRoot "Tracker") -Destination $Deployment -Force -Recurse
-
-# Point $ScriptPath to deployment version
-$ScriptPath = Join-Path $Deployment "track.ps1"
-$escapedScriptPath = $ScriptPath.Replace('"', '""')
-$VbsPath = Join-Path $Deployment "launch_hidden.vbs"
-
-# We are using vbs script to launch PowerShell in hidden mode.
-# as -WindowStyle Hidden actually minimizes window, not hidding it.
-# See: https://github.com/PowerShell/PowerShell/issues/3028
-Write-Deploy "Creating VBS hidden PS1 launcher script..."
+$trackerPath = Join-Path $deployment 'track.ps1'
+$launcher = Join-Path $deployment 'launch_hidden.vbs'
+$pushOption = if ($config.PushSnapshots -eq $true) { '' } else { ' -NoPush' }
 @"
-Set objShell = CreateObject("Wscript.Shell")
-objShell.Run "powershell.exe -ExecutionPolicy Bypass -File ""$escapedScriptPath"" -RepoDir ""$TrackingRepo""", 0, False
-"@ | Set-Content -Encoding ASCII -Path $VbsPath
+Set shell = CreateObject("WScript.Shell")
+WScript.Quit shell.Run("""$windowsPowerShell"" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""$trackerPath"" -RepoDir ""$trackingRepo""$pushOption", 0, True)
+"@ | Set-Content -LiteralPath $launcher -Encoding Unicode
 
-# Register Scheduled Task (every 4 hours, fixed window)
-$Action = New-ScheduledTaskAction `
-    -Execute "wscript.exe" `
-    -Argument "`"$VbsPath`""
+$trackerAction = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\wscript.exe') -Argument ('"{0}"' -f $launcher) -WorkingDirectory $deployment
+$periodic = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today)
+$repetition = (New-ScheduledTaskTrigger -Once -At ([datetime]::Today) -RepetitionInterval (New-TimeSpan -Hours 4) -RepetitionDuration (New-TimeSpan -Days 1)).Repetition
+$periodic.Repetition = $repetition
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
+$standardUser = New-ScheduledTaskPrincipal -UserId $taskAccount -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName 'Windows-Tracking' -Action $trackerAction -Trigger @($periodic, $logon) -Principal $standardUser -Settings $trackerSettings -Force | Out-Null
 
-# Trigger 1: Every 4 hours starting at the next full 4-hour block
-$now = Get-Date
-$nextBlock = $now.Date.AddHours(4 * [math]::Ceiling($now.Hour / 4))
-$Trigger1 = New-ScheduledTaskTrigger `
-    -Once -At $nextBlock `
-    -RepetitionInterval (New-TimeSpan -Hours 4) `
-    -RepetitionDuration ([TimeSpan]::FromDays(365))
+$upgradePath = Join-Path $deployment 'upgrade.ps1'
+foreach ($scope in 'user', 'machine') {
+    $runLevel = 'Limited'
+    $runTime = [datetime]::Today.Add($wingetTime)
+    if ($scope -eq 'machine') {
+        $runLevel = 'Highest'
+        $runTime = $runTime.AddHours(1)
+    }
+    $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -Scope {1}' -f $upgradePath, $scope
+    $action = New-ScheduledTaskAction -Execute $windowsPowerShell -Argument $arguments -WorkingDirectory $deployment
+    $trigger = New-ScheduledTaskTrigger -Daily -At $runTime
+    $taskPrincipal = New-ScheduledTaskPrincipal -UserId $taskAccount -LogonType Interactive -RunLevel $runLevel
+    Register-ScheduledTask -TaskName "Windows-Tracking-WinGet-$scope" -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $updateSettings -Force | Out-Null
+}
 
-# Trigger 2: At logon
-$Trigger2 = New-ScheduledTaskTrigger -AtLogOn
-
-# Simpler principal (non-elevated, uses interactive logon)
-$Principal = New-ScheduledTaskPrincipal -UserId "$env:USERNAME" -LogonType Interactive
-
-# Task settings
-# - Start when available: If the task is missed (for example, when keeping the computer in sleep mode), it will run as soon as I wake it up.
-# - Execution time limit: 3 minutes to prevent track.ps1 from running indefinitely in case of issues.
-$Settings = New-ScheduledTaskSettingsSet `
-    -StartWhenAvailable `
-    -ExecutionTimeLimit (New-TimeSpan -Minutes 3)
-
-# Register the task
-Write-Deploy "Registring task..."
-Register-ScheduledTask -Action $Action `
-    -Trigger @($Trigger1, $Trigger2) `
-    -Principal $Principal `
-    -Settings $Settings `
-    -TaskName "$TaskName" `
-    -Description "$TaskName info every 4 hours and at logon (non-admin)" `
-    -Force
-
-Write-Deploy @"
-
-Setup complete.
-
-Run once:
-  Start-ScheduledTask -TaskName '$TaskName'
-
-Inspect:
-  Get-ScheduledTask -TaskName "$TaskName" | Get-ScheduledTaskInfo
-  (Get-ScheduledTask -TaskName "$TaskName").Actions
-  (Get-ScheduledTask -TaskName "$TaskName").Triggers
-  (Get-ScheduledTask -TaskName "$TaskName").Principal
-  (Get-ScheduledTask -TaskName "$TaskName").Settings
-
-Disable:
-  sudo powershell -Command "Disable-ScheduledTask -TaskName '$TaskName'"
-
-Delete:
-  sudo powershell -Command "Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:0"
-"@
+Start-ScheduledTask -TaskName 'Windows-Tracking'
+Write-Host "Deployed to $deployment and started the tracker. See README.md for logs and task commands."
