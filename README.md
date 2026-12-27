@@ -30,7 +30,7 @@ Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo
 Start-ScheduledTask -TaskName 'Windows-Tracking'
 ```
 
-To add another recurring automation, put standalone scripts in `scripts/` or give a project its own directory. Add a deployment target that installs only that automation’s files and registers its own tasks and schedule.
+To add another recurring automation, put standalone runtime scripts in `scripts/` or give the project its own directory. Put its deployment script in `deploy/`, then add a target to the root `deploy.ps1` entry point.
 
 ## History tracker
 
