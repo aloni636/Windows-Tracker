@@ -38,7 +38,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $trackingRepo '.git'))) {
 }
 
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
-foreach ($file in 'track.ps1', 'upgrade.ps1', 'Tracker') {
+foreach ($file in 'track.ps1', 'Tracker') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $deployment -Recurse -Force
 }
 
@@ -64,6 +64,7 @@ $standardUser = New-ScheduledTaskPrincipal -UserId $taskAccount -LogonType Inter
 Register-ScheduledTask -TaskName 'Windows-Tracking' -Action $trackerAction -Trigger @($periodic, $logon) -Principal $standardUser -Settings $trackerSettings -Force | Out-Null
 
 $upgradePath = Join-Path $deployment 'upgrade.ps1'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
 foreach ($scope in 'user', 'machine') {
     $runLevel = 'Limited'
     $runTime = [datetime]::Today.Add($wingetTime)
