@@ -13,5 +13,5 @@ function Track-Voicemeeter {
     } catch {
         Write-Error "Voicemeeter is unavailable or not responding: $($_.Exception.Message)"
     }
-    finally { $vmr.Logout() }
+    finally { if ($vmr) { $vmr.Logout() } }
 }

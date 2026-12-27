@@ -1,10 +1,12 @@
 # --- Parameters ---
 param(
     [switch]$DisableGit,
-    [string]$RepoDir
+    [switch]$NoPush,
+    [Parameter(Mandatory)][string]$RepoDir
 )
 
-Import-Module .\Tracker\Voicemeeter-Tracker.psm1 -DisableNameChecking
+$ErrorActionPreference = 'Stop'
+$RepoDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RepoDir)
 
 # --- Functions --- #
 # Conditional Tracking
@@ -53,7 +55,9 @@ function Reject-Json-Diff {
 
 
 $HomeDir = [Environment]::GetFolderPath("UserProfile")
-$LogFile = Join-Path $PSScriptRoot "track.log"
+$logDirectory = Join-Path $env:LOCALAPPDATA 'Windows Tracker'
+New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
+$LogFile = Join-Path $logDirectory 'track.log'
 
 function Mirror-Home-File {
     <# Copy one file under $HOME to a mirrored path under another root
@@ -259,7 +263,8 @@ ORDER BY bm.dateAdded ASC;
     Write-Host -NoNewline "[Winget] Exporting installed apps... "
 
     $WingetExportPath = Join-Path $RepoDir "winget_export.json"
-    winget export --output $WingetExportPath
+    winget export --output $WingetExportPath --accept-source-agreements --disable-interactivity
+    if ($LASTEXITCODE -ne 0) { throw "WinGet export failed with exit code $LASTEXITCODE." }
 
     Write-Host "Done."
 
@@ -327,10 +332,18 @@ ORDER BY bm.dateAdded ASC;
 
     Write-Host -NoNewline "[Voicemeeter] Exporting profile... "
     $VoicemeeterPath = Join-Path $RepoDir "VoicemeeterProfile.xml"
-    Track-Voicemeeter ($VoicemeeterPath)
+    try {
+        Import-Module (Join-Path $PSScriptRoot 'Tracker\Voicemeeter-Tracker.psm1') -DisableNameChecking
+        Track-Voicemeeter $VoicemeeterPath
+    }
+    catch {
+        Add-Content -LiteralPath $LogFile -Value "[$NowLog] WARNING: $($_.Exception.Message)"
+    }
     Write-Host "Done."
 
     # --- Push Changes To Github --- #
+    $stagingFilesCount = 0
+    $commitUrl = ''
     if ($DisableGit) {
         Write-Host "Git operations are disabled. Skipping commit and push."
     }
@@ -356,32 +369,37 @@ ORDER BY bm.dateAdded ASC;
         # Reject diffs which only affect version numbers or dates
         Reject-Csv-Diff $InstalledProgramsPath '^[\d.]+$'
 
-        git add $RepoDir
+        git add -- .
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed.' }
         $stagingFilesCount = (git diff --cached --name-only | Measure-Object).Count
 
         # get the number of changed files and untracked files expanding untracked directories
-        git commit -m "Scheduled tracking at $NowIso"
-        git push origin main
-
-        # Log success
-        $successMessage = "[$NowLog] SUCCESS: Tracking completed successfully."
-        Add-Content -Path $LogFile -Value $successMessage
+        if ($stagingFilesCount -gt 0) {
+            git commit -m "Scheduled tracking at $NowIso"
+            if ($LASTEXITCODE -ne 0) { throw 'Git commit failed.' }
+        }
+        if (-not $NoPush -and (git remote) -contains 'origin') {
+            git push origin main
+            if ($LASTEXITCODE -ne 0) { throw 'Git push to origin/main failed.' }
+            if ($stagingFilesCount -gt 0) {
+                $repoUrl = (git remote get-url origin) -replace '\.git$', ''
+                if ($repoUrl -match '^https?://') {
+                    $commitHash = git rev-parse HEAD
+                    $commitUrl = [System.Security.SecurityElement]::Escape("$repoUrl/commit/$commitHash")
+                }
+            }
+        }
     }
 
+    Add-Content -LiteralPath $LogFile -Value "[$NowLog] SUCCESS: Tracking completed."
     Write-Host "Tracking complete."
 
     # --- Toast Notifications (Windows 10+ style) --- #
-    $nextRun = $now.Date.AddHours(4 * [math]::Ceiling($now.Hour / 4))
-    if ($nextRun -le $now) { $nextRun = $nextRun.AddHours(4) }
+    $nextRun = $now.Date.AddHours(4 * (1 + [math]::Floor($now.Hour / 4)))
     $nextRunStr = $nextRun.ToString('H:mm')
 
     # Get latest commit hash for toast link
-    $originUrl = git remote get-url origin
-    $repoUrl = $originUrl -replace '\.git$', ''
-    $commitHash = git rev-parse HEAD
-    $commitUrl = if ($stagingFilesCount -gt 0) { "$repoUrl/commit/$commitHash" } else { "" }
-
-    $attribution = if ($stagingFilesCount -gt 0) { "Click to open commit on Github" } else { "" }
+    $attribution = if ($commitUrl) { "Click to open commit on GitHub" } else { "" }
 
     $xml = @"
 <toast activationType="protocol" launch="$commitUrl" duration="short">
@@ -438,4 +456,5 @@ catch {
     $toast = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]::CreateToastNotifier($AppId)
     $toast.Show($XmlDocument)
     Write-Warning "Tracking script failed: $_"
+    exit 1
 }
