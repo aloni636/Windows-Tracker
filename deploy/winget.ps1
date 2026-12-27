@@ -15,13 +15,18 @@ function ConvertTo-WinGetTime {
 if (-not (Get-AppxPackage -Name 'Microsoft.DesktopAppInstaller')) {
     throw 'Install Microsoft App Installer before deploying the WinGet tasks.'
 }
-$userTime = if ($config.WinGet.UserTime) { ConvertTo-WinGetTime $config.WinGet.UserTime }
+$startTime = if ($config.WinGet.StartTime) { ConvertTo-WinGetTime $config.WinGet.StartTime }
+    elseif ($config.WinGet.UserTime) { ConvertTo-WinGetTime $config.WinGet.UserTime }
     elseif ($config.WinGetTime) { ConvertTo-WinGetTime $config.WinGetTime }
     else { [TimeSpan]::FromHours(12) }
 $userEnabled = $config.WinGet.UserEnabled -ne $false
 $machineEnabled = $config.WinGet.MachineEnabled -ne $false
-$userTaskName = 'Windows-Tracking-WinGet-user'
-$machineTrigger = $null
+$machineTaskName = 'Windows-Tracking-WinGet-machine'
+$machineTime = if (-not $userEnabled -and $config.WinGet.MachineTime) {
+    ConvertTo-WinGetTime $config.WinGet.MachineTime
+}
+else { $startTime }
+$machineTrigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add($machineTime))
 if ($userEnabled -and $machineEnabled) {
     $schedulerLog = 'Microsoft-Windows-TaskScheduler/Operational'
     if (-not (Get-WinEvent -ListLog $schedulerLog).IsEnabled) {
@@ -29,29 +34,27 @@ if ($userEnabled -and $machineEnabled) {
         if ($LASTEXITCODE -ne 0) { throw 'Could not enable the Task Scheduler operational log.' }
     }
     $triggerClass = Get-CimClass -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName MSFT_TaskEventTrigger
-    $machineTrigger = New-CimInstance -CimClass $triggerClass -ClientOnly
-    $machineTrigger.Enabled = $true
-    $machineTrigger.Subscription = @"
+    $userTrigger = New-CimInstance -CimClass $triggerClass -ClientOnly
+    $userTrigger.Enabled = $true
+    $userTrigger.Subscription = @"
 <QueryList>
   <Query Id="0" Path="$schedulerLog">
-    <Select Path="$schedulerLog">*[System[EventID=102] and EventData[Data[@Name='TaskName']='\$userTaskName']]</Select>
+    <Select Path="$schedulerLog">*[System[EventID=102] and EventData[Data[@Name='TaskName']='\$machineTaskName']]</Select>
   </Query>
 </QueryList>
 "@
 }
 else {
-    $machineTime = if ($config.WinGet.MachineTime) { ConvertTo-WinGetTime $config.WinGet.MachineTime }
-        else { $userTime }
-    $machineTrigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add($machineTime))
+    $userTrigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add($startTime))
 }
 
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
 $upgradePath = Join-Path $deployment 'winget-upgrade.ps1'
 Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
-foreach ($scope in 'machine', 'user') {
+foreach ($scope in 'user', 'machine') {
     if ($scope -eq 'user') {
         $runLevel = 'Limited'
-        $trigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add($userTime))
+        $trigger = $userTrigger
         $enabled = $userEnabled
     }
     else {

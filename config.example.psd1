@@ -8,7 +8,7 @@
 
     WinGet = @{
         UserEnabled    = $true
-        UserTime       = '12:00'
+        StartTime      = '12:00'
         MachineEnabled = $true
         # Optional time for a standalone machine pass when UserEnabled is false.
         # MachineTime = '12:00'

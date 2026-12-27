@@ -16,12 +16,12 @@ Deploy one target when its code or schedule changes. The scripts are installed u
 | Task | Default schedule while signed in | Log |
 | --- | --- | --- |
 | `Windows-Tracking` | At sign-in and every four hours from midnight | `%LOCALAPPDATA%\Windows Tracker\track.log` |
-| `Windows-Tracking-WinGet-user` | Daily at noon, user scope with standard privileges | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
-| `Windows-Tracking-WinGet-machine` | After the user task finishes, machine scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-machine.log` |
+| `Windows-Tracking-WinGet-machine` | Daily at noon, machine scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-machine.log` |
+| `Windows-Tracking-WinGet-user` | After the machine task finishes, user scope with standard privileges | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
 
 The WinGet tasks keep per-user installations in the standard user context and use elevation for machine-wide installations. Both request silent bulk upgrades. Packages that WinGet lists as requiring explicit targeting need a separate upgrade command, such as `winget upgrade --id Discord.Discord --exact`. Packages whose installed version is unknown are left out of the scheduled bulk upgrades. Each WinGet log contains the latest run.
 
-`WinGet.UserTime` sets the start of the sequence. When both passes are enabled, deployment enables the Task Scheduler operational log so completion of the user task can trigger the machine task. With `UserEnabled = $false`, the machine task instead runs daily at `MachineTime` if set, or at `UserTime` otherwise.
+`WinGet.StartTime` sets the start of the sequence. Existing `UserTime` settings still work as a fallback. When both passes are enabled, the Task Scheduler operational log lets completion of the machine task trigger the user task. A single enabled pass runs at `StartTime`, with `MachineTime` available as an override for a standalone machine pass.
 
 The tracker runs in the background and writes results, including failures, to its log. Set `ShowToast = $true` inside `Tracker` in `config.psd1` and redeploy the tracker if you want a Windows toast after every run. For a one-off notification from a manual run, pass `--toast`.
 
