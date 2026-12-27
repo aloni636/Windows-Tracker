@@ -25,21 +25,23 @@ def object_id(*parts: str) -> str:
     return json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
 
 
-def command(arguments: list[str], timeout: int = 60) -> str:
+def command(arguments: list[str], timeout: int = 60, env: dict[str, str] | None = None) -> str:
     result = subprocess.run(
         arguments, capture_output=True, check=True, timeout=timeout,
-        encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW,
+        encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW, env=env,
     )
     return result.stdout
 
 
 def powershell(script: str, timeout: int = 60) -> str:
     executable = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    # Let Windows PowerShell initialize its own module paths when launched from PowerShell 7.
+    environment = {key: value for key, value in os.environ.items() if key.casefold() != "psmodulepath"}
     return command([
         str(executable), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
         "$ErrorActionPreference = 'Stop'; "
         "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " + script,
-    ], timeout)
+    ], timeout, env=environment)
 
 
 def sqlite_rows(path: Path, query: str) -> list[dict]:
