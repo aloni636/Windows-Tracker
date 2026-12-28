@@ -11,6 +11,10 @@
       "Documents/PowerShell/profile.ps1"
     ]
   },
+  "Downloads": {
+    "Enabled": true,
+    "StartTime": "18:00"
+  },
   "WinGet": {
     "UserEnabled": true,
     "StartTime": "12:00",

@@ -1,6 +1,6 @@
 # Windows Automations
 
-A hub for recurring Windows automation. The history tracker and the WinGet updater have separate deployments and schedules.
+A hub for recurring Windows automation. The history tracker, WinGet updater, and Downloads cleanup have separate deployments and schedules.
 
 ## Deploy
 
@@ -9,6 +9,7 @@ Open Windows PowerShell as administrator under your own account. Optionally copy
 ```powershell
 .\deploy.ps1 -Automation Tracker -RunNow
 .\deploy.ps1 -Automation WinGet
+.\deploy.ps1 -Automation Downloads
 ```
 
 Deploy one target when its code or schedule changes. The scripts are installed under `%ProgramFiles%\Windows Automations`, so the tasks can run after you move the checkout. The tracker requires `uv` and an installed Python 3.12 or later. Install a compatible runtime with `uv python install 3.12` if needed. The WinGet task requires App Installer.
@@ -18,6 +19,8 @@ Deploy one target when its code or schedule changes. The scripts are installed u
 | `Windows-Tracking` | At sign-in and every four hours from midnight | `%LOCALAPPDATA%\Windows Tracker\track.log` |
 | `Windows-Tracking-WinGet-machine` | Daily at noon, machine scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-machine.log` |
 | `Windows-Tracking-WinGet-user` | After the machine task finishes, user scope with standard privileges | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
+
+`Windows-Tracking-Downloads` runs daily at 6 p.m. while you are signed in. It checks the top level of your Downloads folder for copies with names such as `report (1).pdf` and matching SHA-256 hashes. It prefers the name without the numbered suffix and sends redundant copies to the Recycle Bin without prompting. Set `Downloads.StartTime` to change the time or `Downloads.Enabled` to `false` to disable the task, then redeploy. Run `.\scripts\clean-downloads.ps1` for an interactive review.
 
 The WinGet tasks keep per-user installations in the standard user context and use elevation for machine-wide installations. Both request silent bulk upgrades. Packages that WinGet lists as requiring explicit targeting need a separate upgrade command, such as `winget upgrade --id Discord.Discord --exact`. Packages whose installed version is unknown are left out of the scheduled bulk upgrades. Each WinGet log contains the latest run.
 

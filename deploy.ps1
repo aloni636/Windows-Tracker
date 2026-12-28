@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Tracker', 'WinGet')]
+    [ValidateSet('Tracker', 'WinGet', 'Downloads')]
     [string] $Automation,
 
     [switch] $RunNow
@@ -32,7 +32,7 @@ elseif (Test-Path -LiteralPath $legacyConfigPath) {
 else {
     [pscustomobject]@{}
 }
-foreach ($section in 'Tracker', 'WinGet') {
+foreach ($section in 'Tracker', 'WinGet', 'Downloads') {
     if ($null -ne $config.$section -and $config.$section -isnot [pscustomobject]) {
         throw "The $section config section must be an object."
     }
@@ -48,8 +48,11 @@ $arguments = @{
 if ($Automation -eq 'Tracker') {
     & (Join-Path $PSScriptRoot 'deploy\tracker.ps1') @arguments -RunNow:$RunNow
 }
-else {
+elseif ($Automation -eq 'WinGet') {
     & (Join-Path $PSScriptRoot 'deploy\winget.ps1') @arguments
+}
+else {
+    & (Join-Path $PSScriptRoot 'deploy\downloads.ps1') @arguments
 }
 
 Write-Host "Deployed $Automation to $deployment."
