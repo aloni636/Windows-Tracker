@@ -50,6 +50,7 @@ else {
 
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
 $upgradePath = Join-Path $deployment 'winget-upgrade.ps1'
+Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\msstore-upgrade.ps1') -Destination $deployment -Force
 Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
 foreach ($scope in 'user', 'machine') {
     if ($scope -eq 'user') {

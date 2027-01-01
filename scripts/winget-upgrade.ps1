@@ -25,6 +25,17 @@ catch {
     Write-Warning $_.Exception.Message
 }
 finally {
+    if ($Scope -eq 'user') {
+        $storeExitCode = 1
+        try {
+            & (Join-Path $PSScriptRoot 'msstore-upgrade.ps1')
+            $storeExitCode = $LASTEXITCODE
+        }
+        catch {
+            Write-Warning "Microsoft Store updates failed: $($_.Exception.Message)"
+        }
+        if ($exitCode -eq 0) { $exitCode = $storeExitCode }
+    }
     Stop-Transcript | Out-Null
 }
 exit $exitCode
