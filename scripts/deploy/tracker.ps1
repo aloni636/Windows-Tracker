@@ -5,7 +5,7 @@ param(
     [switch] $RunNow
 )
 
-$sourceRoot = Split-Path -Parent $PSScriptRoot
+$sourceRoot = Join-Path $PSScriptRoot '..\..\src'
 $enabled = $config.Tracker.Enabled -ne $false
 $interval = if ($null -ne $config.Tracker.IntervalHours) { [int]$config.Tracker.IntervalHours } else { 4 }
 if ($interval -lt 1 -or $interval -gt 24) {

@@ -7,9 +7,9 @@ A hub for recurring Windows automation. The history tracker, WinGet updater, and
 Open Windows PowerShell as administrator under your own account. Optionally copy `config.example.json` to `config.json` and edit the schedule or enabled settings for each automation. An existing `config.psd1` is used when `config.json` is absent.
 
 ```powershell
-.\deploy.ps1 -Automation Tracker -RunNow
-.\deploy.ps1 -Automation WinGet
-.\deploy.ps1 -Automation Downloads
+.\scripts\deploy.ps1 -Automation Tracker -RunNow
+.\scripts\deploy.ps1 -Automation WinGet
+.\scripts\deploy.ps1 -Automation Downloads
 ```
 
 Deploy one target when its code or schedule changes. The scripts are installed under `%ProgramFiles%\Windows Automations`, so the tasks can run after you move the checkout. The tracker requires `uv` and an installed Python 3.12 or later. Install a compatible runtime with `uv python install 3.12` if needed. The WinGet task requires App Installer.
@@ -20,7 +20,7 @@ Deploy one target when its code or schedule changes. The scripts are installed u
 | `Windows-Tracking-WinGet-machine` | Daily at noon, machine scope with elevation | `%ProgramFiles%\Windows Automations\WinGet\winget-machine.log` |
 | `Windows-Tracking-WinGet-user` | After the machine task finishes, user scope with standard privileges | `%LOCALAPPDATA%\Windows Tracker\winget-user.log` |
 
-`Windows-Tracking-Downloads` runs daily at 6 p.m. while you are signed in. It checks the top level of your Downloads folder for copies with names such as `report (1).pdf` and matching SHA-256 hashes. It prefers the name without the numbered suffix and sends redundant copies to the Recycle Bin without prompting. Set `Downloads.StartTime` to change the time or `Downloads.Enabled` to `false` to disable the task, then redeploy. Run `.\scripts\clean-downloads.ps1` for an interactive review.
+`Windows-Tracking-Downloads` runs daily at 6 p.m. while you are signed in. It checks the top level of your Downloads folder for copies with names such as `report (1).pdf` and matching SHA-256 hashes. It prefers the name without the numbered suffix and sends redundant copies to the Recycle Bin without prompting. Set `Downloads.StartTime` to change the time or `Downloads.Enabled` to `false` to disable the task, then redeploy. Run `.\src\clean-downloads.ps1` for an interactive review.
 
 The WinGet tasks keep per-user installations in the standard user context and use elevation for machine-wide installations. Both request silent bulk upgrades. Packages that WinGet lists as requiring explicit targeting need a separate upgrade command, such as `winget upgrade --id Discord.Discord --exact`. Packages whose installed version is unknown are left out of the scheduled bulk upgrades. Each WinGet log contains the latest run.
 
@@ -30,32 +30,32 @@ The tracker runs in the background and writes results, including failures, to it
 
 For one snapshot per day at midnight, set `"IntervalHours": 24` and `"AtLogon": false` inside `Tracker` in `config.json`, then redeploy the tracker.
 
-To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.json` and redeploy with `.\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables. The example lists the standard PowerShell 7 profile at `Documents/PowerShell/profile.ps1`. If your Documents folder is redirected, use the path returned by `$PROFILE.CurrentUserAllHosts` in PowerShell 7. Windows Terminal settings and the Windows PowerShell 5.1 profile are also discovered automatically. If the 5.1 profile is a symlink to the same file, the tracker keeps the existing history under the 5.1 path.
+To track more settings files, add their paths to `Tracker.TrackedFiles` in `config.json` and redeploy with `.\scripts\deploy.ps1 -Automation Tracker`. Use paths relative to your home folder, absolute paths, or environment variables. The example lists the standard PowerShell 7 profile at `Documents/PowerShell/profile.ps1`. If your Documents folder is redirected, use the path returned by `$PROFILE.CurrentUserAllHosts` in PowerShell 7. Windows Terminal settings and the Windows PowerShell 5.1 profile are also discovered automatically. If the 5.1 profile is a symlink to the same file, the tracker keeps the existing history under the 5.1 path.
 
 ```powershell
 Get-ScheduledTask -TaskName 'Windows-Tracking*' | Get-ScheduledTaskInfo
 Start-ScheduledTask -TaskName 'Windows-Tracking'
 ```
 
-To add another recurring automation, put standalone runtime scripts in `scripts/` or give the project its own directory. Put its deployment script in `deploy/`, then add a target to the root `deploy.ps1` entry point.
+To add another recurring automation, put its runtime code in `src/` and its deployment script in `scripts/deploy/`. Add a target to `scripts/deploy.ps1`.
 
 ## History tracker
 
-The Python project in `history-tracker/` records bookmark, search engine, software inventory, and settings changes in `%LOCALAPPDATA%\Windows Tracker\history.sqlite3`. It compares structured records by stable source-specific IDs. Failed collectors retain the last successfully collected state. View per-run errors in `collector_results`.
+The Python project in `src/history-tracker/` records bookmark, search engine, software inventory, and settings changes in `%LOCALAPPDATA%\Windows Tracker\history.sqlite3`. It compares structured records by stable source-specific IDs. Failed collectors retain the last successfully collected state. View per-run errors in `collector_results`.
 
 Use the `activity` view for software and bookmark history. It labels first observations as baselines, separates known software version changes from metadata changes, and distinguishes bookmark edits and moves from position changes. An observed addition or removal records what an inventory source reported. It does not establish exactly when a user installed, uninstalled, added, or deleted something. Different inventories can report the same app. The `changes` table contains the full before-and-after data.
 
 Run a collection against a separate database or run the regression tests from the repository root.
 
 ```powershell
-uv run --project history-tracker python history-tracker/tracker.py --db "$env:TEMP\tracker-test.sqlite3" --no-toast
-uv run --project history-tracker python -m unittest discover -s history-tracker
+uv run --project src/history-tracker python src/history-tracker/tracker.py --db "$env:TEMP\tracker-test.sqlite3" --no-toast
+uv run --project src/history-tracker python -m unittest discover -s src/history-tracker
 ```
 
 ### Backfill the local Git snapshots
 
 ```powershell
-uv run --project history-tracker python history-tracker/import_git.py ..\Windows-Tracking
+uv run --project src/history-tracker python src/history-tracker/import_git.py ..\Windows-Tracking
 ```
 
 The importer replays committed snapshots along the selected branch’s first-parent history and records each commit SHA in `imported_commits`. The default ref is `HEAD`. You can pass `--ref` to select another local ref or `--db` to test with a separate database. Rerunning the same import skips already imported commits. It reads committed files and leaves the Git repository untouched.

@@ -16,9 +16,9 @@ if ($startTime -isnot [string] -or -not [datetime]::TryParseExact(
 }
 
 New-Item -ItemType Directory -Path $Deployment -Force | Out-Null
-$sourceRoot = Split-Path -Parent $PSScriptRoot
+$sourceRoot = Join-Path $PSScriptRoot '..\..\src'
 $scriptPath = Join-Path $Deployment 'clean-downloads.ps1'
-Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\clean-downloads.ps1') -Destination $scriptPath -Force
+Copy-Item -LiteralPath (Join-Path $sourceRoot 'clean-downloads.ps1') -Destination $scriptPath -Force
 
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $launcher = Join-Path $Deployment 'launch_hidden.vbs'

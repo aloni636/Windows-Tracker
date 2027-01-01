@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][Security.Principal.WindowsIdentity] $Identity
 )
 
-$sourceRoot = Split-Path -Parent $PSScriptRoot
+$sourceRoot = Join-Path $PSScriptRoot '..\..\src'
 $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 function ConvertTo-WinGetTime {
@@ -50,8 +50,8 @@ else {
 
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
 $upgradePath = Join-Path $deployment 'winget-upgrade.ps1'
-Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\msstore-upgrade.ps1') -Destination $deployment -Force
-Copy-Item -LiteralPath (Join-Path $sourceRoot 'scripts\winget-upgrade.ps1') -Destination $upgradePath -Force
+Copy-Item -LiteralPath (Join-Path $sourceRoot 'msstore-upgrade.ps1') -Destination $deployment -Force
+Copy-Item -LiteralPath (Join-Path $sourceRoot 'winget-upgrade.ps1') -Destination $upgradePath -Force
 foreach ($scope in 'user', 'machine') {
     if ($scope -eq 'user') {
         $runLevel = 'Limited'

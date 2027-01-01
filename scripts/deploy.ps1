@@ -16,8 +16,9 @@ if ($RunNow -and $Automation -ne 'Tracker') {
     throw '-RunNow applies to Tracker only.'
 }
 
-$configPath = Join-Path $PSScriptRoot 'config.json'
-$legacyConfigPath = Join-Path $PSScriptRoot 'config.psd1'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$configPath = Join-Path $repoRoot 'config.json'
+$legacyConfigPath = Join-Path $repoRoot 'config.psd1'
 $config = if (Test-Path -LiteralPath $configPath) {
     $json = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8
     if (-not $json -or -not $json.TrimStart().StartsWith('{')) {
