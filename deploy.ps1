@@ -46,13 +46,13 @@ $arguments = @{
     Identity = $identity
 }
 if ($Automation -eq 'Tracker') {
-    & (Join-Path $PSScriptRoot 'deploy\tracker.ps1') @arguments -RunNow:$RunNow
+    & (Join-Path $PSScriptRoot 'scripts\deploy-tracker.ps1') @arguments -RunNow:$RunNow
 }
 elseif ($Automation -eq 'WinGet') {
-    & (Join-Path $PSScriptRoot 'deploy\winget.ps1') @arguments
+    & (Join-Path $PSScriptRoot 'scripts\deploy-winget.ps1') @arguments
 }
 else {
-    & (Join-Path $PSScriptRoot 'deploy\downloads.ps1') @arguments
+    & (Join-Path $PSScriptRoot 'scripts\deploy-downloads.ps1') @arguments
 }
 
 Write-Host "Deployed $Automation to $deployment."
